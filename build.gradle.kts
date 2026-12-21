@@ -67,19 +67,6 @@ subprojects {
                 artifactId = project.name
             }
         }
-        repositories {
-            val token = providers.environmentVariable("GITHUB_TOKEN")
-            if (token.isPresent) {
-                maven {
-                    name = "GitHubPackages"
-                    url = uri("https://maven.pkg.github.com/TavallStudios/function-catalog")
-                    credentials {
-                        username = providers.environmentVariable("GITHUB_ACTOR").orNull
-                        password = token.get()
-                    }
-                }
-            }
-        }
     }
 }
 

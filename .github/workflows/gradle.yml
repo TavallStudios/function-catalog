@@ -22,4 +22,4 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
       - name: Validate Function Catalog
-        run: ./gradlew --no-daemon clean check publishToMavenLocal stageRuntime
+        run: ./gradlew --no-daemon clean check stageRuntime
