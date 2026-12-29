@@ -11,6 +11,7 @@ version = extra["gitVersion"] as String
 
 val assertj = libs.assertj
 val classgraph = libs.classgraph
+val commonsLang = libs.commons.lang3
 val googleGenai = libs.google.genai
 val jackson = libs.jackson
 val junit = libs.junit
@@ -95,7 +96,17 @@ project(":ai-core") {
 }
 
 project(":agent-runtime") {
+    val sources = extensions.getByType<SourceSetContainer>()
+    val toolchain = extensions.getByType<JavaPluginExtension>().toolchain
+    tasks.register<JavaExec>("forgeDemo") {
+        group = "verification"
+        description = "Discover a real library and synthesize a bounded MiniAPI from examples"
+        classpath = sources["test"].runtimeClasspath
+        mainClass.set("org.tavall.ai.agent.forge.ForgeDemo")
+        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
+    }
     dependencies {
+        "testImplementation"(commonsLang)
         "api"(project(":ai-core"))
         "api"(jackson)
         "api"(slf4j)

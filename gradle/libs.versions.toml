@@ -10,6 +10,7 @@ slf4j = "2.0.16"
 tomcat = "11.0.20"
 
 [libraries]
+commons-lang3 = { module = "org.apache.commons:commons-lang3", version = "3.20.0" }
 assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 classgraph = { module = "io.github.classgraph:classgraph", version.ref = "classgraph" }
 google-genai = { module = "com.google.genai:google-genai", version.ref = "google-genai" }
