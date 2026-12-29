@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 /** Fail-closed invocation-capable view that publishes metadata-only function definitions. */
@@ -50,6 +51,16 @@ public final class AIFunctionCatalogView {
             }
         }
         return Collections.unmodifiableMap(definitions);
+    }
+
+    /** Portable descriptors are available only for enabled, generated functions in this view. */
+    public Optional<CallableCapability> describeCapability(String functionName) {
+        if (invocationControl.isRevoked()) return Optional.empty();
+        AIFunctionCatalog.ViewBinding binding = catalog.resolveForView(requireText(functionName, "functionName"));
+        if (binding == null || !functionFilter.test(binding.publication()) || invocationControl.isRevoked()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(binding.capability());
     }
 
     public boolean allows(String functionName) {
