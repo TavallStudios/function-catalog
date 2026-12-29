@@ -2,7 +2,8 @@ package org.tavall.ai.core.catalog;
 
 public enum AIFunctionRegistrationSource {
     MANUAL("manual"),
-    SCAN("scan");
+    SCAN("scan"),
+    FORGE("forge");
 
     private final String wireValue;
 
