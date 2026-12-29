@@ -50,6 +50,7 @@ public final class AIFunctionCatalog {
     private Path stateFilePath;
     private Path snapshotFilePath;
     private FileTime lastObservedStateWriteTime;
+    private long stateRevision;
 
     public AIFunctionCatalog(ObjectMapper objectMapper) {
         this(
@@ -132,6 +133,29 @@ public final class AIFunctionCatalog {
         scanPackages(List.of(requireValue(packageNames, "packageNames")));
     }
 
+    // Keep the invocation target private. A view authorizes a projection of this exact binding.
+    final class ViewBinding {
+        private final RegisteredFunction function;
+        private final long revision;
+        private final AIFunctionDefinition definition;
+
+        private ViewBinding(RegisteredFunction function) {
+            this.function = function;
+            this.revision = stateRevision;
+            this.definition = function.toDefinition();
+        }
+
+        AIFunctionPublicationDefinition publication() {
+            return AIFunctionPublicationDefinition.from(definition);
+        }
+    }
+
+    synchronized ViewBinding resolveForView(String name) {
+        refreshStateFromDiskIfChanged();
+        RegisteredFunction function = functions.get(name);
+        return function == null ? null : new ViewBinding(function);
+    }
+
     public synchronized Map<String, AIFunctionDefinition> getFunctionDefinitions() {
         refreshStateFromDiskIfChanged();
         List<String> names = new ArrayList<>(functions.keySet());
@@ -179,6 +203,12 @@ public final class AIFunctionCatalog {
     }
 
     public AIFunctionInvocationResult invokeResult(String callId, String functionName, JsonNode argumentsJson) {
+        return invokeResult(callId, functionName, argumentsJson, null);
+    }
+
+    AIFunctionInvocationResult invokeResult(
+            String callId, String functionName, JsonNode argumentsJson, ViewBinding authorized
+    ) {
         String safeFunctionName = requireText(functionName, "functionName");
         JsonNode safeArguments = normalizeArguments(argumentsJson);
         RegisteredFunction function;
@@ -190,12 +220,16 @@ public final class AIFunctionCatalog {
             if (function == null) {
                 return buildFailure(callId, safeFunctionName, safeArguments, "not_found", "No function registered with name: " + safeFunctionName);
             }
+            if (authorized != null && (authorized.function != function || authorized.revision != stateRevision)) {
+                return buildFailure(callId, safeFunctionName, safeArguments, "binding_changed",
+                        "Function binding or settings changed during authorization.");
+            }
             if (!function.enabled) {
                 return buildFailure(callId, safeFunctionName, safeArguments, "disabled", "Function '" + safeFunctionName + "' is disabled.");
             }
-            definition = function.toDefinition();
-            argumentSize = estimateArgumentSize(safeArguments);
+            definition = authorized == null ? function.toDefinition() : authorized.definition;
         }
+        argumentSize = estimateArgumentSize(safeArguments);
 
         auditLogger.onInvocationStart(safeFunctionName, argumentSize);
         try {
@@ -722,6 +756,7 @@ public final class AIFunctionCatalog {
     }
 
     private void resetRuntimeStateToDefaults() {
+        stateRevision++;
         for (RegisteredFunction function : functions.values()) {
             function.resetToDefaults();
         }
@@ -856,7 +891,7 @@ public final class AIFunctionCatalog {
         return path == null ? null : path.toAbsolutePath().normalize();
     }
 
-    private AIFunctionInvocationResult buildFailure(
+    AIFunctionInvocationResult buildFailure(
             String callId,
             String functionName,
             JsonNode arguments,
