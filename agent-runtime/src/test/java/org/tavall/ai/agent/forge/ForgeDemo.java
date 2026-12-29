@@ -36,7 +36,8 @@ public final class ForgeDemo {
     private final int discovered;
 
     void attach(WorkerClient python, WorkerClient typescript, WorkerClient.Wire wire) throws Exception {
-        var py = Map.of("html.decode", "html.unescape", "html.encode", "html.escape");
+        var py = Map.of("html.decode", "html.unescape", "html.encode", "html.escape",
+                "unicode.collapseSpace", "str.split/str.join");
         var ts = Map.of("unicode.reverse", "Intl.Segmenter/grapheme-reverse", "unicode.compose", "String.normalize/NFC");
         python.attach(catalog, "python", "python.stdlib", py, wire);
         typescript.attach(catalog, "typescript", "node.intl", ts, wire);

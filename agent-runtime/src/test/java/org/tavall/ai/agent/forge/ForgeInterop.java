@@ -34,6 +34,11 @@ public final class ForgeInterop {
                 } catch (IllegalStateException expected) {
                     if (hidden.invocationCount() != 0 || host.bytes() != before) throw new AssertionError("Partial replay");
                 }
+                var spaces = JSON.createObjectNode().put("p0", " a\u00a0\u00a0b\t\nc ");
+                var collapsed = host.view.invokeResult("unicode.collapseSpace", spaces);
+                if (!collapsed.isSuccess() || !"a b c".equals(collapsed.getPayload().textValue())) {
+                    throw new AssertionError("Unicode whitespace handling");
+                }
                 String large = "é".repeat(524288);
                 if (!host.chain(large).equals("É".repeat(524288))) throw new AssertionError("Frame boundary");
                 before = host.bytes();

@@ -21,6 +21,12 @@ def encode(value: str) -> str:
     return html.escape(value)
 
 
+@registry.text("unicode.collapseSpace", "str.split/str.join",
+               "Trim and collapse Unicode whitespace runs including nonbreaking spaces to one ASCII space")
+def collapse_space(value: str) -> str:
+    return " ".join(value.split())
+
+
 def send(header, body=b""):
     data = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode()
     if len(data) > MAX_HEADER or len(body) > MAX_BODY:

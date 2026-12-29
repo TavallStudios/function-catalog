@@ -24,6 +24,8 @@ Expose only the three CLI operations to the agent. Have the harness supply a fix
 
 Every step receives the previous text as p0. Replay validates the whole plan before dispatch, then rechecks authority on each call. The [demo limits](../agent-runtime/FORGE_DEMO.md) apply. The agent gets no control over module imports, executables or registration. A standalone CLI is a development tool. It assumes a trusted working directory and offers no sandbox for arbitrary shell commands.
 
+For raw labels with nonbreaking spaces, compare `text.normalizeSpace` and `unicode.collapseSpace`. Commons Lang can leave consecutive ordinary spaces after converting a run of nonbreaking spaces. The Python operation splits on Unicode whitespace before joining the fields. Choose by semantics, even when both signatures match.
+
 ## Native registration and trust
 
 - Python uses `@registry.text(name, symbol, description)` on an annotated synchronous function. The registry inspects its signature and validates text at dispatch.
