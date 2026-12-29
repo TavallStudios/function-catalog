@@ -217,7 +217,6 @@ public final class AIFunctionCatalog {
         JsonNode safeArguments = normalizeArguments(argumentsJson);
         RegisteredFunction function;
         AIFunctionDefinition definition;
-        int argumentSize;
         synchronized (this) {
             refreshStateFromDiskIfChanged();
             function = functions.get(safeFunctionName);
@@ -233,7 +232,7 @@ public final class AIFunctionCatalog {
             }
             definition = authorized == null ? function.toDefinition() : authorized.definition;
         }
-        argumentSize = estimateArgumentSize(safeArguments);
+        int argumentSize = auditLogger instanceof NoOpAIFunctionAuditLogger ? -1 : estimateArgumentSize(safeArguments);
 
         auditLogger.onInvocationStart(safeFunctionName, argumentSize);
         try {
