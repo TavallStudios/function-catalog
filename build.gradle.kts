@@ -98,6 +98,14 @@ project(":ai-core") {
 project(":agent-runtime") {
     val sources = extensions.getByType<SourceSetContainer>()
     val toolchain = extensions.getByType<JavaPluginExtension>().toolchain
+    tasks.register<JavaExec>("forgeInterop") {
+        group = "verification"
+        description = "Exercise Python and TypeScript Forge workers on both transports (Python 3 and Node 24)"
+        classpath = sources["test"].runtimeClasspath
+        mainClass.set("org.tavall.ai.agent.forge.ForgeInterop")
+        maxHeapSize = "512m"
+        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
+    }
     tasks.register<JavaExec>("forgeDemo") {
         group = "verification"
         description = "Discover a real library and synthesize a bounded MiniAPI from examples"

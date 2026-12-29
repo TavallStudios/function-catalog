@@ -436,6 +436,33 @@ public final class AIFunctionCatalog {
         synchronizeStateAndSnapshot(true);
     }
 
+    /**
+     * Register a host-approved external implementation with the same scalar checks as Java Forge.
+     * A descriptor alone is never executable. The host must verify provenance and purity.
+     */
+    public synchronized void registerTextBinding(CallableCapability approved, ForgeTextBinding binding) {
+        Objects.requireNonNull(approved, "approved");
+        Objects.requireNonNull(binding, "binding");
+        if (!approved.name().matches("[a-zA-Z_][a-zA-Z0-9_.-]{0,63}") || !"pure".equals(approved.effect())) {
+            throw new IllegalArgumentException("Expected a reviewed pure capability");
+        }
+        Method method;
+        try {
+            method = ForgeTextBinding.class.getMethod("apply", String.class);
+        } catch (NoSuchMethodException impossible) {
+            throw new AssertionError(impossible);
+        }
+        List<AIFunctionParameterDefinition> parameters = ForgeBindingGenerator.parameters(method, objectMapper);
+        if (!schemaGenerator.generateInputSchema(parameters).equals(approved.inputSchema())
+                || !schemaGenerator.generateTypeSchema(String.class).equals(approved.outputSchema())) {
+            throw new IllegalArgumentException("Expected exactly one string argument p0 and a string result");
+        }
+        registerFunction(new RegisteredFunction(approved.name(), approved.description(), approved.symbol(),
+                parameters, List.of("p0"), approved.inputSchema(), method, binding, ForgeTextBinding.class,
+                AIFunctionRegistrationSource.FORGE, null, null, null, "", null, approved));
+        synchronizeStateAndSnapshot(true);
+    }
+
     private void registerFunction(RegisteredFunction function) {
         RegisteredFunction existing = functions.get(function.name);
         if (existing == null) {
