@@ -24,3 +24,16 @@ var result = view.invokeResult(descriptor.name(), mapper.createObjectNode().put(
 The trusted host selects the class, provenance and exact reviewed symbol. Use a real policy and audit sink in a service. Discovery lists supported signatures without publishing them. Only public static methods with int, boolean or non-null String scalar contracts are supported. Arguments use stable positional names. The host must verify purity, resource limits, library identity and provenance. Never let a caller supply a class name or register a candidate. The generator creates a runtime binding, with no arbitrary source compilation.
 
 The portable descriptor contains JSON schemas, symbol, source, version, runtime and effect. Discovery does not grant access. Existing Java annotations and MCP publication remain available. The sample plan format, agent and dependency are test-only. Cross-language importers, persistent approval, general plan execution and runtime placement remain outside this initial slice of issue #43.
+
+## Drive Forge from a coding agent
+
+Give the agent a goal, an empty file to write and the [discovery, probe and replay commands](../forge-adapters/README.md). These commands bypass the example search. The agent writes the plan outside the host. The host never evaluates model-generated code. Each command creates a new catalog and enforces a fresh per-command budget. Use an outer harness for a total session budget, file isolation and credentials.
+
+The [sign plan](../forge-adapters/sign.json) came from a separate LLM agent asked for uppercase mirror signage from HTML-escaped text. It discovered the scoped tools, tried three operations individually and wrote the plan. It had to correct the replay path because the CLI ran in a different directory. The commands below replay that saved result on either wire. Replay needs no LLM.
+
+```sh
+./gradlew :agent-runtime:forgeDemo --args="--polyglot --replay ../forge-adapters/sign.json 'Caf&eacute; &amp; Co'"
+./gradlew :agent-runtime:forgeDemo --args="--blood --replay ../forge-adapters/sign.json 'Caf&eacute; &amp; Co'"
+```
+
+Both should produce `OC & ÉFAC` in three calls. A useful second case is `Café  &amp; 👩🏽‍💻`. Reversing whole graphemes keeps the accent with its letter and the emoji intact.

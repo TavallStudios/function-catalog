@@ -1,0 +1,23 @@
+{
+  "format": "forge.text/1",
+  "steps": [
+    {
+      "name": "html.decode",
+      "symbol": "html.unescape",
+      "source": "python.stdlib",
+      "version": "1"
+    },
+    {
+      "name": "text.toRootUpperCase",
+      "symbol": "org.apache.commons.lang3.StringUtils#toRootUpperCase(java.lang.String)",
+      "source": "org.apache.commons:commons-lang3",
+      "version": "3.20.0"
+    },
+    {
+      "name": "unicode.reverse",
+      "symbol": "Intl.Segmenter/grapheme-reverse",
+      "source": "node.intl",
+      "version": "1"
+    }
+  ]
+}
