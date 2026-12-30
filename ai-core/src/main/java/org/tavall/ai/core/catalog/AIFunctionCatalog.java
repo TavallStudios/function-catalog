@@ -50,6 +50,7 @@ public final class AIFunctionCatalog {
     private Path stateFilePath;
     private Path snapshotFilePath;
     private FileTime lastObservedStateWriteTime;
+    private long stateRevision;
 
     public AIFunctionCatalog(ObjectMapper objectMapper) {
         this(
@@ -132,6 +133,33 @@ public final class AIFunctionCatalog {
         scanPackages(List.of(requireValue(packageNames, "packageNames")));
     }
 
+    // Keep the invocation target private. A view authorizes a projection of this exact binding.
+    final class ViewBinding {
+        private final RegisteredFunction function;
+        private final long revision;
+        private final AIFunctionDefinition definition;
+
+        private ViewBinding(RegisteredFunction function) {
+            this.function = function;
+            this.revision = stateRevision;
+            this.definition = function.toDefinition();
+        }
+
+        CallableCapability capability() {
+            return definition.isEnabled() ? function.capability : null;
+        }
+
+        AIFunctionPublicationDefinition publication() {
+            return AIFunctionPublicationDefinition.from(definition);
+        }
+    }
+
+    synchronized ViewBinding resolveForView(String name) {
+        refreshStateFromDiskIfChanged();
+        RegisteredFunction function = functions.get(name);
+        return function == null ? null : new ViewBinding(function);
+    }
+
     public synchronized Map<String, AIFunctionDefinition> getFunctionDefinitions() {
         refreshStateFromDiskIfChanged();
         List<String> names = new ArrayList<>(functions.keySet());
@@ -174,32 +202,48 @@ public final class AIFunctionCatalog {
         return exportCanonicalFunctionSchemas();
     }
 
-    public synchronized AIFunctionInvocationResult invokeResult(String functionName, JsonNode argumentsJson) {
+    public AIFunctionInvocationResult invokeResult(String functionName, JsonNode argumentsJson) {
         return invokeResult(null, functionName, argumentsJson);
     }
 
-    public synchronized AIFunctionInvocationResult invokeResult(String callId, String functionName, JsonNode argumentsJson) {
+    public AIFunctionInvocationResult invokeResult(String callId, String functionName, JsonNode argumentsJson) {
+        return invokeResult(callId, functionName, argumentsJson, null);
+    }
+
+    AIFunctionInvocationResult invokeResult(
+            String callId, String functionName, JsonNode argumentsJson, ViewBinding authorized
+    ) {
         String safeFunctionName = requireText(functionName, "functionName");
         JsonNode safeArguments = normalizeArguments(argumentsJson);
-        refreshStateFromDiskIfChanged();
-
-        RegisteredFunction function = functions.get(safeFunctionName);
-        if (function == null) {
-            return buildFailure(callId, safeFunctionName, safeArguments, "not_found", "No function registered with name: " + safeFunctionName);
+        RegisteredFunction function;
+        AIFunctionDefinition definition;
+        synchronized (this) {
+            refreshStateFromDiskIfChanged();
+            function = functions.get(safeFunctionName);
+            if (function == null) {
+                return buildFailure(callId, safeFunctionName, safeArguments, "not_found", "No function registered with name: " + safeFunctionName);
+            }
+            if (authorized != null && (authorized.function != function || authorized.revision != stateRevision)) {
+                return buildFailure(callId, safeFunctionName, safeArguments, "binding_changed",
+                        "Function binding or settings changed during authorization.");
+            }
+            if (!function.enabled) {
+                return buildFailure(callId, safeFunctionName, safeArguments, "disabled", "Function '" + safeFunctionName + "' is disabled.");
+            }
+            definition = authorized == null ? function.toDefinition() : authorized.definition;
         }
+        int argumentSize = auditLogger instanceof NoOpAIFunctionAuditLogger ? -1 : estimateArgumentSize(safeArguments);
 
-        if (!function.enabled) {
-            return buildFailure(callId, safeFunctionName, safeArguments, "disabled", "Function '" + safeFunctionName + "' is disabled.");
-        }
-
-        int argumentSize = estimateArgumentSize(safeArguments);
         auditLogger.onInvocationStart(safeFunctionName, argumentSize);
         try {
-            functionPolicy.checkInvocation(new AIFunctionInvocationContext(safeFunctionName, safeArguments, function.toDefinition()));
+            functionPolicy.checkInvocation(new AIFunctionInvocationContext(safeFunctionName, safeArguments, definition));
             Object[] invocationArguments = mapArguments(function, safeArguments);
             Object result = function.method.invoke(function.target, invocationArguments);
-            auditLogger.onInvocationSuccess(safeFunctionName, argumentSize);
             JsonNode payload = objectMapper.valueToTree(result);
+            if (function.capability != null && result == null) {
+                throw new IllegalStateException("Generated scalar binding returned null");
+            }
+            auditLogger.onInvocationSuccess(safeFunctionName, argumentSize);
             return new AIFunctionInvocationResult(callId, safeFunctionName, safeArguments, true, "", "", payload);
         } catch (InvocationTargetException exception) {
             Throwable cause = exception.getTargetException() != null ? exception.getTargetException() : exception;
@@ -371,8 +415,52 @@ public final class AIFunctionCatalog {
                 currentSettings,
                 defaultSettings,
                 settingsDescription,
-                target instanceof AIFunctionSettingsContributor contributor ? contributor : null
+                target instanceof AIFunctionSettingsContributor contributor ? contributor : null, null
         );
+    }
+
+    synchronized void registerGenerated(Method method, String source, String version, String symbol,
+                                        String name, String description) {
+        List<AIFunctionParameterDefinition> parameters = ForgeBindingGenerator.parameters(method, objectMapper);
+        ObjectNode input = schemaGenerator.generateInputSchema(parameters);
+        for (AIFunctionParameterDefinition parameter : parameters) {
+            input.withObject("/properties").set(parameter.getName(),
+                    ForgeBindingGenerator.scalarSchema(schemaGenerator, parameter.getJavaType().getRawClass()));
+        }
+        CallableCapability capability = new CallableCapability(name, description, source, version, symbol,
+                "jvm", "pure", input, ForgeBindingGenerator.scalarSchema(schemaGenerator, method.getReturnType()));
+        Class<?> owner = method.getDeclaringClass();
+        registerFunction(new RegisteredFunction(name, description, buildSignature(owner, method, parameters),
+                parameters, parameters.stream().map(AIFunctionParameterDefinition::getName).toList(),
+                input, method, null, owner, AIFunctionRegistrationSource.FORGE, null, null, null, "", null, capability));
+        synchronizeStateAndSnapshot(true);
+    }
+
+    /**
+     * Register a host-approved external implementation with the same scalar checks as Java Forge.
+     * A descriptor alone is never executable. The host must verify provenance and purity.
+     */
+    public synchronized void registerTextBinding(CallableCapability approved, ForgeTextBinding binding) {
+        Objects.requireNonNull(approved, "approved");
+        Objects.requireNonNull(binding, "binding");
+        if (!approved.name().matches("[a-zA-Z_][a-zA-Z0-9_.-]{0,63}") || !"pure".equals(approved.effect())) {
+            throw new IllegalArgumentException("Expected a reviewed pure capability");
+        }
+        Method method;
+        try {
+            method = ForgeTextBinding.class.getMethod("apply", String.class);
+        } catch (NoSuchMethodException impossible) {
+            throw new AssertionError(impossible);
+        }
+        List<AIFunctionParameterDefinition> parameters = ForgeBindingGenerator.parameters(method, objectMapper);
+        if (!schemaGenerator.generateInputSchema(parameters).equals(approved.inputSchema())
+                || !schemaGenerator.generateTypeSchema(String.class).equals(approved.outputSchema())) {
+            throw new IllegalArgumentException("Expected exactly one string argument p0 and a string result");
+        }
+        registerFunction(new RegisteredFunction(approved.name(), approved.description(), approved.symbol(),
+                parameters, List.of("p0"), approved.inputSchema(), method, binding, ForgeTextBinding.class,
+                AIFunctionRegistrationSource.FORGE, null, null, null, "", null, approved));
+        synchronizeStateAndSnapshot(true);
     }
 
     private void registerFunction(RegisteredFunction function) {
@@ -600,10 +688,16 @@ public final class AIFunctionCatalog {
 
     private Object[] mapArguments(RegisteredFunction function, JsonNode argumentsJson) {
         ObjectNode argumentsObject = (ObjectNode) argumentsJson;
+        if (function.capability != null && argumentsObject.size() != function.parameters.size()) {
+            throw new IllegalArgumentException("Expected exactly the declared arguments");
+        }
         Object[] invocationArguments = new Object[function.parameters.size()];
         for (AIFunctionParameterDefinition parameterDefinition : function.parameters) {
             JsonNode rawValue = argumentsObject.get(parameterDefinition.getName());
             if (rawValue != null && !rawValue.isNull()) {
+                if (function.capability != null) {
+                    ForgeBindingGenerator.validateScalar(parameterDefinition.getJavaType().getRawClass(), rawValue);
+                }
                 invocationArguments[parameterDefinition.getIndex()] = convertValue(function, parameterDefinition, rawValue);
                 continue;
             }
@@ -718,6 +812,7 @@ public final class AIFunctionCatalog {
     }
 
     private void resetRuntimeStateToDefaults() {
+        stateRevision++;
         for (RegisteredFunction function : functions.values()) {
             function.resetToDefaults();
         }
@@ -852,7 +947,7 @@ public final class AIFunctionCatalog {
         return path == null ? null : path.toAbsolutePath().normalize();
     }
 
-    private AIFunctionInvocationResult buildFailure(
+    AIFunctionInvocationResult buildFailure(
             String callId,
             String functionName,
             JsonNode arguments,
@@ -912,6 +1007,7 @@ public final class AIFunctionCatalog {
         private final JsonNode defaultSettings;
         private final String settingsDescription;
         private final AIFunctionSettingsContributor settingsContributor;
+        private final CallableCapability capability;
         private boolean enabled;
         private JsonNode currentSettings;
         private String updatedAt;
@@ -931,7 +1027,8 @@ public final class AIFunctionCatalog {
                 JsonNode currentSettings,
                 JsonNode defaultSettings,
                 String settingsDescription,
-                AIFunctionSettingsContributor settingsContributor
+                AIFunctionSettingsContributor settingsContributor,
+                CallableCapability capability
         ) {
             this.name = name;
             this.description = description;
@@ -948,6 +1045,7 @@ public final class AIFunctionCatalog {
             this.defaultSettings = defaultSettings == null ? null : defaultSettings.deepCopy();
             this.settingsDescription = settingsDescription == null ? "" : settingsDescription;
             this.settingsContributor = settingsContributor;
+            this.capability = capability;
             this.enabled = true;
             this.updatedAt = Instant.now().toString();
         }
