@@ -31,7 +31,7 @@ subprojects {
     apply(plugin = "maven-publish")
 
     extensions.configure<JavaPluginExtension> {
-        toolchain.languageVersion = JavaLanguageVersion.of(25)
+        toolchain.languageVersion = JavaLanguageVersion.of(27)
         withSourcesJar()
         withJavadocJar()
     }
