@@ -102,6 +102,50 @@ class AIFunctionCatalogViewTest {
         assertThat(narrowed.getFunctionDefinitions()).containsOnlyKeys("agent_status");
     }
 
+    @Test
+    void refusesReplacementBetweenScopeCheckAndDispatch() {
+        ObjectMapper mapper = new ObjectMapper();
+        AIFunctionCatalog catalog = new AIFunctionCatalog(mapper);
+        catalog.scanPackages("org.tavall.ai.core.scanfixtures");
+        AIFunctionCatalogView view = new AIFunctionCatalogView(catalog, definition -> {
+            assertThat(Thread.holdsLock(catalog)).isFalse();
+            catalog.registerInstances(new ManualWinningFunctionService());
+            return true;
+        });
+
+        assertThat(view.invokeResult("shared_function", null).getErrorCode()).isEqualTo("binding_changed");
+        assertThat(catalog.invokeResult("shared_function", null).getPayload().asText()).isEqualTo("manual");
+    }
+
+    @Test
+    void revocationDuringFilterPreventsDispatchAndMissesStayClosed() {
+        AIFunctionCatalog catalog = new AIFunctionCatalog(new ObjectMapper());
+        CountingFunctions target = new CountingFunctions();
+        catalog.registerInstances(target);
+        AIFunctionCatalogView parent = new AIFunctionCatalogView(catalog, definition -> true);
+        AIFunctionCatalogView view = parent.narrow(definition -> {
+            parent.revoke();
+            return true;
+        });
+        assertThat(view.allows("missing")).isFalse();
+        assertThat(view.invokeResult("missing", null).getErrorCode()).isEqualTo("not_found");
+        assertThat(view.invokeResult("counted_write", null).getErrorCode()).isEqualTo("view_revoked");
+        assertThat(target.invocations.get()).isZero();
+    }
+
+    @Test
+    void invalidatesPendingAuthorizationWhenSettingsReload(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        ObjectMapper mapper = new ObjectMapper();
+        AIFunctionCatalog catalog = new AIFunctionCatalog(mapper).configureStateFiles(dir.resolve("state.json"), null);
+        catalog.registerInstances(new ConfigurableGreetingService());
+        AIFunctionCatalogView view = new AIFunctionCatalogView(catalog, definition -> {
+            catalog.reloadStateFromDisk();
+            return true;
+        });
+        assertThat(view.invokeResult("configured_greet", mapper.createObjectNode().put("name", "TJ")).getErrorCode())
+                .isEqualTo("binding_changed");
+    }
+
     private static final class TestFunctions {
         private final AtomicInteger hiddenInvocations = new AtomicInteger();
 

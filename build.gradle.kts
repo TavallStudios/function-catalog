@@ -11,15 +11,18 @@ version = extra["gitVersion"] as String
 
 val assertj = libs.assertj
 val classgraph = libs.classgraph
+val commonsLang = libs.commons.lang3
 val googleGenai = libs.google.genai
 val jackson = libs.jackson
 val junit = libs.junit
 val junitLauncher = libs.junit.launcher
 val mcpCore = libs.mcp.core
 val mcpJackson = libs.mcp.jackson
+val mcpJackson2 = libs.mcp.jackson2
 val mockitoCore = libs.mockito.core
 val mockitoJunit = libs.mockito.junit
 val slf4j = libs.slf4j
+val tomcatEmbedCore = libs.tomcat.embed.core
 
 subprojects {
     group = rootProject.group
@@ -92,6 +95,17 @@ project(":ai-core") {
     }
 }
 
+project(":repository-staging") {
+    dependencies {
+        "api"(project(":ai-core"))
+        "api"(jackson)
+        "api"(slf4j)
+        "testImplementation"(junit)
+        "testImplementation"(assertj)
+        "testRuntimeOnly"(junitLauncher)
+    }
+}
+
 for (module in listOf(":openai-sdk", ":claude-sdk")) {
     project(module) {
         dependencies {
@@ -115,17 +129,23 @@ project(":gemini-sdk") {
     }
 }
 
-project(":mcp-server") {
+project(":tavall-function-catalog-mcp-runtime") {
     apply(plugin = "application")
+    tasks.named<Zip>("distZip") {
+        archiveBaseName.set("tavall-function-catalog-mcp-runtime")
+    }
     extensions.configure<JavaApplication> {
         mainClass = "org.tavall.ai.mcp.server.AIFunctionMcpServerLauncher"
     }
     dependencies {
         "api"(project(":ai-core"))
+        "runtimeOnly"(project(":repository-staging"))
+        "testImplementation"(project(":repository-staging"))
         "api"(jackson)
         "api"(slf4j)
         "api"(mcpCore)
         "api"(mcpJackson)
+        "implementation"(tomcatEmbedCore)
         "testImplementation"(junit)
         "testImplementation"(assertj)
         "testRuntimeOnly"(junitLauncher)
@@ -145,13 +165,13 @@ project(":mcp-server") {
 }
 
 val stageRuntime = tasks.register<Sync>("stageRuntime") {
-    dependsOn(":mcp-server:jar")
+    dependsOn(":tavall-function-catalog-mcp-runtime:jar")
     into(layout.projectDirectory.dir("distribution"))
-    from(project(":mcp-server").tasks.named<Jar>("jar").flatMap { it.archiveFile }) {
+    from(project(":tavall-function-catalog-mcp-runtime").tasks.named<Jar>("jar").flatMap { it.archiveFile }) {
         rename { "application.jar" }
     }
     into("libs") {
-        from(project(":mcp-server").configurations.named("runtimeClasspath"))
+        from(project(":tavall-function-catalog-mcp-runtime").configurations.named("runtimeClasspath"))
     }
 }
 
