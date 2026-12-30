@@ -9,5 +9,6 @@ include(
     "repository-staging",
     "openai-sdk",
     "claude-sdk",
-    "tavall-function-catalog-mcp-runtime"
+    "tavall-function-catalog-mcp-runtime",
+    "tavall-cloud-contracts"
 )

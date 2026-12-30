@@ -23,6 +23,8 @@ artifacts:
   - name: tavall-function-catalog-mcp-runtime
     path: tavall-function-catalog-mcp-runtime/build/distributions/tavall-function-catalog-mcp-runtime-*.zip
     channel: SNAPSHOT
+  - name: tavall-cloud-contracts
+    path: build/tavall-artifacts/tavall-cloud-contracts.jar
 
 requiredChecks:
   - compilation
@@ -43,6 +45,7 @@ checks:
     executor: gradle
     tasks:
       - check
+      - stageTavallCiArtifacts
   artifact:
     executor: gradle
     gradleProperties:
