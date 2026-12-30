@@ -106,60 +106,6 @@ project(":repository-staging") {
     }
 }
 
-project(":agent-runtime") {
-    val sources = extensions.getByType<SourceSetContainer>()
-    val toolchain = extensions.getByType<JavaPluginExtension>().toolchain
-    tasks.register<JavaExec>("forgeInterop") {
-        group = "verification"
-        description = "Exercise Python and TypeScript Forge workers on both transports (Python 3 and Node 24)"
-        classpath = sources["test"].runtimeClasspath
-        mainClass.set("org.tavall.ai.agent.forge.ForgeInterop")
-        maxHeapSize = "512m"
-        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
-    }
-    tasks.register<JavaExec>("forgeDemo") {
-        group = "verification"
-        description = "Discover a real library and synthesize a bounded MiniAPI from examples"
-        classpath = sources["test"].runtimeClasspath
-        mainClass.set("org.tavall.ai.agent.forge.ForgeDemo")
-        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
-    }
-    dependencies {
-        "testImplementation"(commonsLang)
-        "api"(project(":ai-core"))
-        "api"(jackson)
-        "api"(slf4j)
-        "testImplementation"(junit)
-        "testImplementation"(assertj)
-        "testRuntimeOnly"(junitLauncher)
-    }
-}
-
-project(":codex-agent-provider") {
-    dependencies {
-        "api"(project(":agent-runtime"))
-        "api"(jackson)
-        "api"(slf4j)
-        "testImplementation"(junit)
-        "testImplementation"(assertj)
-        "testRuntimeOnly"(junitLauncher)
-    }
-}
-
-project(":strands-agent-provider") {
-    dependencies {
-        "api"(project(":agent-runtime"))
-        "api"(jackson)
-        "api"(slf4j)
-        "implementation"(project(":tavall-function-catalog-mcp-runtime"))
-        "implementation"(mcpCore)
-        "implementation"(mcpJackson2)
-        "testImplementation"(junit)
-        "testImplementation"(assertj)
-        "testRuntimeOnly"(junitLauncher)
-    }
-}
-
 for (module in listOf(":openai-sdk", ":claude-sdk")) {
     project(module) {
         dependencies {
