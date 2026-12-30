@@ -3,4 +3,14 @@ plugins {
 }
 
 rootProject.name = "function-catalog"
-include("gemini-sdk", "ai-core", "agent-runtime", "codex-agent-provider", "strands-agent-provider", "openai-sdk", "claude-sdk", "tavall-function-catalog-mcp-runtime")
+include(
+    "gemini-sdk",
+    "ai-core",
+    "repository-staging",
+    "agent-runtime",
+    "codex-agent-provider",
+    "strands-agent-provider",
+    "openai-sdk",
+    "claude-sdk",
+    "tavall-function-catalog-mcp-runtime"
+)

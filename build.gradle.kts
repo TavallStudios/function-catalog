@@ -95,6 +95,17 @@ project(":ai-core") {
     }
 }
 
+project(":repository-staging") {
+    dependencies {
+        "api"(project(":ai-core"))
+        "api"(jackson)
+        "api"(slf4j)
+        "testImplementation"(junit)
+        "testImplementation"(assertj)
+        "testRuntimeOnly"(junitLauncher)
+    }
+}
+
 project(":agent-runtime") {
     val sources = extensions.getByType<SourceSetContainer>()
     val toolchain = extensions.getByType<JavaPluginExtension>().toolchain
@@ -182,6 +193,8 @@ project(":tavall-function-catalog-mcp-runtime") {
     }
     dependencies {
         "api"(project(":ai-core"))
+        "runtimeOnly"(project(":repository-staging"))
+        "testImplementation"(project(":repository-staging"))
         "api"(jackson)
         "api"(slf4j)
         "api"(mcpCore)
