@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 /** Fail-closed invocation-capable view that publishes metadata-only function definitions. */
@@ -42,19 +43,24 @@ public final class AIFunctionCatalogView {
         if (invocationControl.isRevoked()) {
             return Map.of();
         }
-        synchronized (catalog) {
-            if (invocationControl.isRevoked()) {
-                return Map.of();
+        Map<String, AIFunctionPublicationDefinition> definitions = new LinkedHashMap<>();
+        for (Map.Entry<String, AIFunctionDefinition> entry : catalog.getFunctionDefinitions().entrySet()) {
+            AIFunctionPublicationDefinition publication = publication(entry.getValue());
+            if (functionFilter.test(publication)) {
+                definitions.put(entry.getKey(), publication);
             }
-            Map<String, AIFunctionPublicationDefinition> definitions = new LinkedHashMap<>();
-            for (Map.Entry<String, AIFunctionDefinition> entry : catalog.getFunctionDefinitions().entrySet()) {
-                AIFunctionPublicationDefinition publication = publication(entry.getValue());
-                if (functionFilter.test(publication)) {
-                    definitions.put(entry.getKey(), publication);
-                }
-            }
-            return Collections.unmodifiableMap(definitions);
         }
+        return Collections.unmodifiableMap(definitions);
+    }
+
+    /** Portable descriptors are available only for enabled, generated functions in this view. */
+    public Optional<CallableCapability> describeCapability(String functionName) {
+        if (invocationControl.isRevoked()) return Optional.empty();
+        AIFunctionCatalog.ViewBinding binding = catalog.resolveForView(requireText(functionName, "functionName"));
+        if (binding == null || !functionFilter.test(binding.publication()) || invocationControl.isRevoked()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(binding.capability());
     }
 
     public boolean allows(String functionName) {
@@ -62,13 +68,11 @@ public final class AIFunctionCatalogView {
             return false;
         }
         String safeFunctionName = requireText(functionName, "functionName");
-        synchronized (catalog) {
-            if (invocationControl.isRevoked()) {
-                return false;
-            }
-            AIFunctionDefinition definition = catalog.getFunctionDefinitions().get(safeFunctionName);
-            return definition != null && functionFilter.test(publication(definition));
+        if (invocationControl.isRevoked()) {
+            return false;
         }
+        AIFunctionCatalog.ViewBinding binding = catalog.resolveForView(safeFunctionName);
+        return binding != null && functionFilter.test(binding.publication()) && !invocationControl.isRevoked();
     }
 
     /** Returns a same-catalog view that can only narrow the parent's published function surface. */
@@ -131,34 +135,36 @@ public final class AIFunctionCatalogView {
             return controlFailure(callId, safeFunctionName, safeArguments, invocationDecision);
         }
 
-        synchronized (catalog) {
-            if (invocationControl.isRevoked()) {
-                return failure(
-                        callId,
-                        safeFunctionName,
-                        safeArguments,
-                        VIEW_REVOKED_ERROR_CODE,
-                        "Function Catalog view has been revoked."
-                );
-            }
-
-            AIFunctionDefinition definition = catalog.getFunctionDefinitions().get(safeFunctionName);
-            if (definition == null) {
-                return catalog.invokeResult(callId, safeFunctionName, safeArguments);
-            }
-
-            if (!functionFilter.test(publication(definition))) {
-                return failure(
-                        callId,
-                        safeFunctionName,
-                        safeArguments,
-                        SCOPE_DENIED_ERROR_CODE,
-                        "Function '" + safeFunctionName + "' is outside this catalog view."
-                );
-            }
-
-            return catalog.invokeResult(callId, safeFunctionName, safeArguments);
+        if (invocationControl.isRevoked()) {
+            return failure(
+                    callId,
+                    safeFunctionName,
+                    safeArguments,
+                    VIEW_REVOKED_ERROR_CODE,
+                    "Function Catalog view has been revoked."
+            );
         }
+
+        AIFunctionCatalog.ViewBinding binding = catalog.resolveForView(safeFunctionName);
+        if (binding == null) {
+            return catalog.buildFailure(callId, safeFunctionName, safeArguments, "not_found",
+                    "No function registered with name: " + safeFunctionName);
+        }
+
+        if (!functionFilter.test(binding.publication())) {
+            return failure(
+                    callId,
+                    safeFunctionName,
+                    safeArguments,
+                    SCOPE_DENIED_ERROR_CODE,
+                    "Function '" + safeFunctionName + "' is outside this catalog view."
+            );
+        }
+
+        if (invocationControl.isRevoked()) {
+            return controlFailure(callId, safeFunctionName, safeArguments, InvocationDecision.REVOKED);
+        }
+        return catalog.invokeResult(callId, safeFunctionName, safeArguments, binding);
     }
 
     private AIFunctionInvocationResult controlFailure(

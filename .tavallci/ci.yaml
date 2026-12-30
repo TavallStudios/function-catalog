@@ -12,56 +12,44 @@ build:
 resources:
   mode: SYSTEM
 
+dependencies:
+  - kind: artifact
+    identity: tavall-public-maven-mirror
+    role: MAVEN_MIRROR
+    selector: sha256
+    digest: 29ae839cfb9ab3942bfe640a0450d1da57ba2d09cbc261fccbf5e62778b7d63d
+
 artifacts:
-  - name: function-catalog-mcp-server
-    path: mcp-server/build/distributions/mcp-server-*.zip
+  - name: tavall-function-catalog-mcp-runtime
+    path: tavall-function-catalog-mcp-runtime/build/distributions/tavall-function-catalog-mcp-runtime-*.zip
+    channel: SNAPSHOT
   - name: tavall-cloud-contracts
     path: build/tavall-artifacts/tavall-cloud-contracts.jar
 
 requiredChecks:
+  - compilation
+  - unit-tests
   - quality
+  - artifact
 
 checks:
+  compilation:
+    executor: gradle
+    tasks:
+      - classes
+  unit-tests:
+    executor: gradle
+    tasks:
+      - test
   quality:
     executor: gradle
     tasks:
-      - "clean"
-      - ":gemini-sdk:clean"
-      - ":ai-core:clean"
-      - ":agent-runtime:clean"
-      - ":codex-agent-provider:clean"
-      - ":openai-sdk:clean"
-      - ":claude-sdk:clean"
-      - ":mcp-server:clean"
-      - ":tavall-cloud-contracts:clean"
-      - "check"
-      - ":gemini-sdk:check"
-      - ":ai-core:check"
-      - ":agent-runtime:check"
-      - ":codex-agent-provider:check"
-      - ":openai-sdk:check"
-      - ":claude-sdk:check"
-      - ":mcp-server:check"
-      - ":tavall-cloud-contracts:check"
-      - "assemble"
-      - ":gemini-sdk:assemble"
-      - ":ai-core:assemble"
-      - ":agent-runtime:assemble"
-      - ":codex-agent-provider:assemble"
-      - ":openai-sdk:assemble"
-      - ":claude-sdk:assemble"
-      - ":mcp-server:assemble"
-      - ":tavall-cloud-contracts:assemble"
-      - ":mcp-server:distZip"
-      - "stageTavallCiArtifacts"
-
-  integration:
-    executor: gradle
-    tasks:
-      - ":mcp-server:integrationTest"
-    includeInAll: false
-
+      - check
+      - stageTavallCiArtifacts
   artifact:
-    executor: shell
-    script: .tavallci/scripts/publish-public-packages.sh
-    includeInAll: false
+    executor: gradle
+    gradleProperties:
+      tavallVersion: 0.0.1-SNAPSHOT
+    tasks:
+      - assemble
+      - :tavall-function-catalog-mcp-runtime:distZip

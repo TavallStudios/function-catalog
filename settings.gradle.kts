@@ -6,10 +6,9 @@ rootProject.name = "function-catalog"
 include(
     "gemini-sdk",
     "ai-core",
-    "agent-runtime",
-    "codex-agent-provider",
+    "repository-staging",
     "openai-sdk",
     "claude-sdk",
-    "mcp-server",
+    "tavall-function-catalog-mcp-runtime",
     "tavall-cloud-contracts"
 )
