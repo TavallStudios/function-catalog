@@ -9,7 +9,8 @@ include(
     "repository-staging",
     "agent-runtime",
     "codex-agent-provider",
+    "strands-agent-provider",
     "openai-sdk",
     "claude-sdk",
-    "mcp-server"
+    "tavall-function-catalog-mcp-runtime"
 )
