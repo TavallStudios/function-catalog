@@ -11,6 +11,7 @@ version = extra["gitVersion"] as String
 
 val assertj = libs.assertj
 val classgraph = libs.classgraph
+val commonsLang = libs.commons.lang3
 val googleGenai = libs.google.genai
 val jackson = libs.jackson
 val junit = libs.junit
@@ -82,7 +83,25 @@ project(":ai-core") {
 }
 
 project(":agent-runtime") {
+    val sources = extensions.getByType<SourceSetContainer>()
+    val toolchain = extensions.getByType<JavaPluginExtension>().toolchain
+    tasks.register<JavaExec>("forgeInterop") {
+        group = "verification"
+        description = "Exercise Python and TypeScript Forge workers on both transports (Python 3 and Node 24)"
+        classpath = sources["test"].runtimeClasspath
+        mainClass.set("org.tavall.ai.agent.forge.ForgeInterop")
+        maxHeapSize = "512m"
+        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
+    }
+    tasks.register<JavaExec>("forgeDemo") {
+        group = "verification"
+        description = "Discover a real library and synthesize a bounded MiniAPI from examples"
+        classpath = sources["test"].runtimeClasspath
+        mainClass.set("org.tavall.ai.agent.forge.ForgeDemo")
+        javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor(toolchain))
+    }
     dependencies {
+        "testImplementation"(commonsLang)
         "api"(project(":ai-core"))
         "api"(jackson)
         "api"(slf4j)
@@ -108,7 +127,7 @@ project(":strands-agent-provider") {
         "api"(project(":agent-runtime"))
         "api"(jackson)
         "api"(slf4j)
-        "implementation"(project(":mcp-server"))
+        "implementation"(project(":tavall-function-catalog-mcp-runtime"))
         "implementation"(mcpCore)
         "implementation"(mcpJackson2)
         "testImplementation"(junit)
@@ -140,8 +159,11 @@ project(":gemini-sdk") {
     }
 }
 
-project(":mcp-server") {
+project(":tavall-function-catalog-mcp-runtime") {
     apply(plugin = "application")
+    tasks.named<Zip>("distZip") {
+        archiveBaseName.set("tavall-function-catalog-mcp-runtime")
+    }
     extensions.configure<JavaApplication> {
         mainClass = "org.tavall.ai.mcp.server.AIFunctionMcpServerLauncher"
     }
@@ -171,13 +193,13 @@ project(":mcp-server") {
 }
 
 val stageRuntime = tasks.register<Sync>("stageRuntime") {
-    dependsOn(":mcp-server:jar")
+    dependsOn(":tavall-function-catalog-mcp-runtime:jar")
     into(layout.projectDirectory.dir("distribution"))
-    from(project(":mcp-server").tasks.named<Jar>("jar").flatMap { it.archiveFile }) {
+    from(project(":tavall-function-catalog-mcp-runtime").tasks.named<Jar>("jar").flatMap { it.archiveFile }) {
         rename { "application.jar" }
     }
     into("libs") {
-        from(project(":mcp-server").configurations.named("runtimeClasspath"))
+        from(project(":tavall-function-catalog-mcp-runtime").configurations.named("runtimeClasspath"))
     }
 }
 
